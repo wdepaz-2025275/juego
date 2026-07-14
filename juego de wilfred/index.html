@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Bird Retro Clone</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            background: #70c5ce; /* Color de cielo clásico */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="320" height="480"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- ESTADOS DEL JUEGO ---
+        let gameState = 'START'; // START, PLAYING, GAMEOVER
+        let score = 0;
+        let highScore = localStorage.getItem('flappyHighScore') || 0;
+
+        // --- PARÁMETROS DEL PÁJARO ---
+        const bird = {
+            x: 50,
+            y: 150,
+            radius: 12,
+            gravity: 0.25,
+            velocity: 0,
+            jump: -4.6,
+            rotation: 0
+        };
+
+        // --- PARÁMETROS DE TUBERÍAS ---
+        let pipes = [];
+        const pipeWidth = 52;
+        const pipeGap = 110; // Espacio para pasar
+        const pipeSpeed = 1.5;
+        let pipeTimer = 0;
+
+        // --- ENTORNO ---
+        const groundHeight = 60;
+
+        // --- CONTROLES (Saltar / Iniciar / Reiniciar) ---
+        function handleAction() {
+            if (gameState === 'START') {
+                resetGame();
+                gameState = 'PLAYING';
+            } else if (gameState === 'PLAYING') {
+                bird.velocity = bird.jump;
+            } else if (gameState === 'GAMEOVER') {
+                resetGame();
+                gameState = 'PLAYING';
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                handleAction();
+            }
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button === 0) { // Clic izquierdo
+                handleAction();
+            }
+        });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            handleAction();
+        });
+
+        // --- REINICIAR VARIABLES ---
+        function resetGame() {
+            bird.y = 150;
+            bird.velocity = 0;
+            bird.rotation = 0;
+            pipes = [];
+            score = 0;
+            pipeTimer = 0;
+        }
+
+        // --- LÓGICA DE ACTUALIZACIÓN ---
+        function update() {
+            if (gameState === 'PLAYING') {
+                // Aplicar gravedad
+                bird.velocity += bird.gravity;
+                bird.y += bird.velocity;
+
+                // Suavizar la rotación según la velocidad de caída
+                bird.rotation = Math.min(Math.PI / 4, Math.max(-Math.PI / 7, bird.velocity * 0.08));
+
+                // Colisión con el suelo o techo
+                if (bird.y + bird.radius >= canvas.height - groundHeight) {
+                    endGame();
+                }
+                if (bird.y - bird.radius <= 0) {
+                    bird.y = bird.radius;
+                    bird.velocity = 0;
+                }
+
+                // Generar tuberías (cada 110 frames)
+                pipeTimer++;
+                if (pipeTimer % 110 === 0) {
+                    // Altura aleatoria para la tubería superior
+                    const minHeight = 40;
+                    const maxHeight = canvas.height - groundHeight - pipeGap - 40;
+                    const topHeight = Math.floor(Math.random() * (maxHeight - minHeight)) + minHeight;
+                    
+                    pipes.push({
+                        x: canvas.width,
+                        top: topHeight,
+                        bottom: canvas.height - groundHeight - topHeight - pipeGap,
+                        passed: false
+                    });
+                }
+
+                // Actualizar tuberías
+                for (let i = pipes.length - 1; i >= 0; i--) {
+                    let p = pipes[i];
+                    p.x -= pipeSpeed;
+
+                    // Colisión con tuberías (AABB contra círculo aproximado)
+                    if (
+                        bird.x + bird.radius > p.x && 
+                        bird.x - bird.radius < p.x + pipeWidth
+                    ) {
+                        if (
+                            bird.y - bird.radius < p.top || 
+                            bird.y + bird.radius > canvas.height - groundHeight - p.bottom
+                        ) {
+                            endGame();
+                        }
+                    }
+
+                    // Sumar punto al pasar la tubería
+                    if (!p.passed && p.x + pipeWidth < bird.x) {
+                        score++;
+                        p.passed = true;
+                        if (score > highScore) {
+                            highScore = score;
+                            localStorage.setItem('flappyHighScore', highScore);
+                        }
+                    }
+
+                    // Eliminar tuberías que salieron de la pantalla
+                    if (p.x + pipeWidth < 0) {
+                        pipes.splice(i, 1);
+                    }
+                }
+            }
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+        }
+
+        // --- RENDERIZADO ---
+        function draw() {
+            // Limpiar canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Dibujar Cielo
+            ctx.fillStyle = '#70c5ce';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Dibujar Nubes de fondo (decorativo simple)
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.beginPath();
+            ctx.arc(80, 80, 25, 0, Math.PI * 2);
+            ctx.arc(110, 80, 35, 0, Math.PI * 2);
+            ctx.arc(140, 80, 25, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(240, 140, 20, 0, Math.PI * 2);
+            ctx.arc(265, 140, 30, 0, Math.PI * 2);
+            ctx.arc(290, 140, 20, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3. Dibujar Tuberías
+            pipes.forEach(p => {
+                ctx.fillStyle = '#73c73f'; // Verde Flappy
+                ctx.strokeStyle = '#2d5a15';
+                ctx.lineWidth = 3;
+
+                // Tubería superior
+                ctx.fillRect(p.x, 0, pipeWidth, p.top);
+                ctx.strokeRect(p.x, -5, pipeWidth, p.top + 5);
+                // Borde de la boquilla superior
+                ctx.fillRect(p.x - 3, p.top - 20, pipeWidth + 6, 20);
+                ctx.strokeRect(p.x - 3, p.top - 20, pipeWidth + 6, 20);
+
+                // Tubería inferior
+                const bottomY = canvas.height - groundHeight - p.bottom;
+                ctx.fillRect(p.x, bottomY, pipeWidth, p.bottom);
+                ctx.strokeRect(p.x, bottomY, pipeWidth, p.bottom + 5);
+                // Borde de la boquilla inferior
+                ctx.fillRect(p.x - 3, bottomY, pipeWidth + 6, 20);
+                ctx.strokeRect(p.x - 3, bottomY, pipeWidth + 6, 20);
+            });
+
+            // 4. Dibujar Suelo
+            ctx.fillStyle = '#ded895'; // Color arena del suelo
+            ctx.fillRect(0, canvas.height - groundHeight, canvas.width, groundHeight);
+            
+            // Línea de césped en el suelo
+            ctx.fillStyle = '#4fa934';
+            ctx.fillRect(0, canvas.height - groundHeight, canvas.width, 10);
+            ctx.fillStyle = '#73c73f';
+            ctx.fillRect(0, canvas.height - groundHeight + 3, canvas.width, 4);
+
+            // 5. Dibujar Pájaro (Rotado con Emoji)
+            ctx.save();
+            ctx.translate(bird.x, bird.y);
+            ctx.rotate(bird.rotation);
+            ctx.font = '24px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            // Ajustar el emoji ligeramente para que quede centrado respecto al hitbox circular
+            ctx.fillText('🐦', 0, 0); 
+            ctx.restore();
+
+            // 6. Dibujar UI según el Estado
+            if (gameState === 'START') {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 28px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('FLAPPY BIRD', canvas.width / 2, 180);
+
+                ctx.font = '16px Arial';
+                ctx.fillText('Presiona ESPACIO o HAZ CLIC', canvas.width / 2, 240);
+                ctx.fillText('para volar', canvas.width / 2, 265);
+            } 
+            else if (gameState === 'PLAYING') {
+                // Marcador dinámico transparente arriba
+                ctx.fillStyle = '#fff';
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 5;
+                ctx.font = 'bold 40px Arial';
+                ctx.textAlign = 'center';
+                ctx.strokeText(score, canvas.width / 2, 60);
+                ctx.fillText(score, canvas.width / 2, 60);
+            } 
+            else if (gameState === 'GAMEOVER') {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = '#f44336';
+                ctx.font = 'bold 32px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('GAME OVER', canvas.width / 2, 150);
+
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 20px Arial';
+                ctx.fillText(`Puntos: ${score}`, canvas.width / 2, 210);
+                ctx.font = '16px Arial';
+                ctx.fillText(`Mejor Marca: ${highScore}`, canvas.width / 2, 240);
+
+                ctx.font = 'bold 14px Arial';
+                ctx.fillStyle = '#ffeb3b';
+                ctx.fillText('CLIC O ESPACIO PARA REINICIAR', canvas.width / 2, 300);
+            }
+        }
+
+        // --- BUCLE DEL JUEGO ---
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
